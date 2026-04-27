@@ -1,0 +1,81 @@
+import os
+import logging
+import asyncio
+
+from aiogram import Bot, Dispatcher, types
+from aiogram.filters import Command
+from aiogram.types import InlineQueryResultArticle, InputTextMessageContent
+import html
+import re
+
+# 1. 配置日志，方便在后台看到机器人的运行状态
+logging.basicConfig(level=logging.INFO)
+
+# 2. 获取环境变量中的TOKEN，这是连接Telegram的身份证明
+BOT_TOKEN = os.environ.get("BOT_TOKEN")
+if not BOT_TOKEN:
+    raise ValueError("请设置环境变量 BOT_TOKEN")
+
+# 3. 初始化机器人和调度器
+bot = Bot(token=BOT_TOKEN)
+dp = Dispatcher()
+
+# 4. 一个安全的表达式计算函数，用于处理用户的输入
+def safe_calc(expression: str):
+    # 只允许数字、空格和基本运算符 + - * / ( )
+    # 这能防止用户通过表达式入侵你的服务器
+    if not re.match(r'^[\d\s+\-*/%.()]+$', expression):
+        return None
+    try:
+        # eval 是Python内置的计算函数，在限定环境下可以安全使用
+        result = eval(expression)
+        return result
+    except Exception:
+        return None
+
+# 5. 定义 /start 命令，用户和机器人第一次对话时会看到
+@dp.message(Command("start"))
+async def start_command(message: types.Message):
+    await message.answer(
+        "✨ 智能计算器机器人已启动 ✨\n\n"
+        "在任何聊天框输入 @你的机器人用户名 然后跟上算式，例如：\n"
+        "@YourBot 12/4\n"
+        "@YourBot (2+3)*5"
+    )
+
+# 6. 核心功能：处理行内查询 (Inline Query)
+@dp.inline_query()
+async def inline_calc(inline_query: types.InlineQuery):
+    query = inline_query.query.strip()
+    results = []
+
+    if query:
+        result = safe_calc(query)
+        if result is not None:
+            # 构建一个漂亮的返回结果
+            input_text = html.escape(query)
+            result_text = html.escape(str(result))
+            message_content = InputTextMessageContent(
+                message_text=f"<b>🧮 计算结果</b>\n\n`{input_text}` = `{result_text}`",
+                parse_mode="HTML"
+            )
+            # 创建一个可点击的卡片结果
+            results = [
+                InlineQueryResultArticle(
+                    id=str(hash(query)),
+                    title=f"{query} = {result}",
+                    description=f"点击发送计算结果",
+                    input_message_content=message_content,
+                    thumbnail_url="https://emojipedia-us.s3.dualstack.us-west-1.amazonaws.com/thumbs/120/whatsapp/326/abacus_1f9ee.png",
+                )
+            ]
+
+    # 返回结果给Telegram
+    await inline_query.answer(results, cache_time=1)
+
+# 7. 启动机器人主程序
+async def main():
+    await dp.start_polling(bot)
+
+if __name__ == "__main__":
+    asyncio.run(main())
